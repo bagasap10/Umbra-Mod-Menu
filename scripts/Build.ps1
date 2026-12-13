@@ -1,6 +1,6 @@
-param([string]$GameDir, [string]$Version = '4.1.3')
+param([string]$GameDir, [string]$Version = '4.1.4')
 . (Join-Path $PSScriptRoot 'Tools.ps1')
-if ($Version -notmatch '^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$') { throw 'Use a semantic version, for example 4.1.3.' }
+if ($Version -notmatch '^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$') { throw 'Use a semantic version, for example 4.1.4.' }
 $suiteRoot = Split-Path $PSScriptRoot -Parent
 $GameDir = Find-GameDirectory $GameDir
 $msbuild = Find-MSBuild

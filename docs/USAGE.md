@@ -1,6 +1,6 @@
 # Run Umbra Suite
 
-**Version 4.1.3 / Hallowed Concepts (DLC#4).** Suite versions use DLC count.feature update.fix numbering.
+**Version 4.1.4 / Hallowed Concepts (DLC#4).** Suite versions use DLC count.feature update.fix numbering. This release was built against Risk of Rain 2 Steam build **27247517**.
 
 Extract the full release ZIP and double-click **UmbraInjector.exe**. The launcher does not need a separate injector installation, an arbitrary DLL picker, a manual PID, or a working directory set by a shortcut.
 
