@@ -9,6 +9,82 @@ using Root = UmbraMenu.UmbraMenu;
 
 partial class Checks
 {
+    private static void CheckIconFailures()
+    {
+        var item = new ItemDef { IconReference = new AssetReferenceT<Sprite> { RuntimeKey = "Failing icon" } };
+        int initial = Addressables.IconLoadCalls;
+        Assert(CatalogIcons.Get(item) == null, "An unfinished icon must use the normal fallback.");
+        var stale = Addressables.IconOperations["Failing icon"];
+        stale.Status = AsyncOperationStatus.Failed;
+        Assert(CatalogIcons.Get(item) == null && Addressables.IconLoadCalls == initial + 1,
+            "A completed failed handle must be reused as a cached fallback.");
+        stale.Valid = false;
+        int released = Addressables.ReleaseCount;
+        Assert(CatalogIcons.Get(item) == null && Addressables.IconLoadCalls == initial + 2 && Addressables.ReleaseCount == released,
+            "An invalidated handle must be reacquired without releasing someone else's stale handle.");
+        var current = Addressables.IconOperations["Failing icon"];
+        current.Status = AsyncOperationStatus.Succeeded;
+        current.Result = new Sprite();
+        Assert(ReferenceEquals(CatalogIcons.Get(item), current.Result), "The replacement handle must provide the recovered sprite.");
+        CatalogIcons.Release();
+        CatalogIcons.Release();
+        Assert(Addressables.ReleaseCount == released + 1, "A recovered icon handle must be released exactly once.");
+
+        Addressables.ThrowNextIconLoad = true;
+        Assert(CatalogIcons.Get(item) == null && CatalogIcons.Get(item) == null && Addressables.IconLoadCalls == initial + 3,
+            "An icon that fails to start must not be requested again each paint.");
+        CatalogIcons.Release();
+        CatalogIcons.Get(item);
+        Assert(Addressables.IconLoadCalls == initial + 4, "Reconstruction must retry a failed icon.");
+        CatalogIcons.Release();
+    }
+
+    private static void CheckVisibleStats()
+    {
+        var oldParent = Root.menus[8];
+        var oldPanel = Root.menus[9];
+        CharacterBody oldBody = Root.LocalPlayerBody;
+        bool oldCharacter = Root.characterCollected, oldOpen = Root.mainMenu.IsEnabled();
+        var parent = PlainMenu(8);
+        parent.AddButtons(new System.Collections.Generic.List<Button>
+        {
+            new Button(new NormalButton(parent, 7, "Live stats", () => { }))
+        });
+        Root.menus[8] = parent;
+        Root.characterCollected = true;
+        Root.LocalPlayerBody = new CharacterBody { damage = 11, killCountServer = 2 };
+        Root.menus[9] = Root.viewStatsMenu = new UmbraMenu.Menus.ViewStats();
+        Root.mainMenu.SetEnabled(true);
+        MenuUI.NavigateTo(9);
+        Event.current = new Event { type = EventType.Repaint };
+        MenuUI.Draw();
+
+        var damage = Row(UmbraMenu.Menus.ViewStats.damageStat);
+        var kills = Row(UmbraMenu.Menus.ViewStats.killsStat);
+        string firstDamage = damage.Text, firstKills = kills.Text;
+        Assert(firstDamage == "DAMAGE : 11" && firstKills == "KILLS: 2", "The visible stats page must display the current body.");
+        Time.unscaledTime += 1;
+        MenuUI.Draw();
+        Assert(ReferenceEquals(damage.Text, firstDamage) && ReferenceEquals(kills.Text, firstKills),
+            "Unchanged stats must reuse their formatted labels.");
+        Root.mainMenu.SetEnabled(false);
+        MenuUI.Draw();
+        Root.LocalPlayerBody.damage = 19;
+        MenuUI.Draw();
+        Assert(ReferenceEquals(damage.Text, firstDamage), "A closed menu must not update a hidden stats label.");
+        Root.mainMenu.SetEnabled(true);
+        MenuUI.Draw();
+        Assert(damage.Text == "DAMAGE : 19" && ReferenceEquals(kills.Text, firstKills),
+            "Reopening must refresh only changed stats immediately inside the normal refresh interval.");
+
+        MenuUI.NavigateTo(0);
+        Root.menus[8] = oldParent;
+        Root.menus[9] = Root.viewStatsMenu = oldPanel;
+        Root.LocalPlayerBody = oldBody;
+        Root.characterCollected = oldCharacter;
+        Root.mainMenu.SetEnabled(oldOpen);
+    }
+
     static void StabilityChecks()
     {
         CatalogIcons.Release();
@@ -27,6 +103,9 @@ partial class Checks
         released = Addressables.ReleaseCount; CatalogIcons.Release();
         Assert(Addressables.ReleaseCount == released + CatalogIcons.MaximumLoads, "Unload must release every remaining owned icon, including pending loads.");
         CatalogIcons.Release(); Assert(Addressables.ReleaseCount == released + CatalogIcons.MaximumLoads, "Repeated cleanup must be idempotent.");
+
+        CheckIconFailures();
+        CheckVisibleStats();
 
         var crit = ItemCatalog.FindItemIndex("CritGlasses");
         Root.InGame = true; Root.LocalPlayerInv = new Inventory(); Root.LocalPlayerInv.Counts[crit] = int.MaxValue - 9;

@@ -56,7 +56,6 @@ namespace UmbraMenu.Menus
     {
         public const int MainButtonId = 9;
         public CheatsMenu() : base(new NormalMenu(20, new Rect(), "Cheats")) { AddButtons(new List<Button>()); }
-        public void RefreshControls() { }
     }
     public partial class Render : Menu
     {

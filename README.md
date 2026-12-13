@@ -2,11 +2,11 @@
 
 Source and release tooling for the **Umbra Menu** and a new **Umbra Injector** launcher for Risk of Rain 2, including Hallowed Concepts. This directory is independent of the older menu checkout and binary-only injector.
 
-Version **4.1.4** uses **DLC count.feature update.fix** numbering. The first number identifies the latest supported DLC: **4 = Hallowed Concepts**. The second increases for feature updates; the third increases for fixes. The menu and injector share the same suite version. This release was built against Risk of Rain 2 Steam build **27247517**.
+Version **4.2.0** uses **DLC count.feature update.fix** numbering. The first number identifies the latest supported DLC: **4 = Hallowed Concepts**. The second increases for feature updates; the third increases for fixes. The menu and injector share the same suite version. This release was built against Risk of Rain 2 Steam build **27247517**.
 
 ## Use the release
 
-1. Extract the entire `Umbra-Suite-4.1.4-win-x64.zip` into one folder.
+1. Extract the entire `Umbra-Suite-4.2.0-win-x64.zip` into one folder.
 2. Run `UmbraInjector.exe`. Start the game yourself, or use **Start game** in the launcher.
 3. The launcher finds the game automatically. Click **Inject menu** once it shows ready.
 4. Wait for **Menu active**. Open/close the menu with **Insert** or **Numpad 0**; **Numpad 1** goes back.
@@ -35,8 +35,8 @@ The solution is `Umbra-Suite.sln`. For Visual Studio, supply `/p:GameDir=...` wh
 Outputs:
 
 - `artifacts/release/`: ready-to-run injector, menu, backend, compatibility manifest and licenses.
-- `artifacts/Umbra-Suite-4.1.4-win-x64.zip`: release ZIP for GitHub Releases.
-- `artifacts/Umbra-Suite-4.1.4-source.zip`: clean source ZIP, including all buildable dependency source.
+- `artifacts/Umbra-Suite-4.2.0-win-x64.zip`: release ZIP for GitHub Releases.
+- `artifacts/Umbra-Suite-4.2.0-source.zip`: clean source ZIP, including all buildable dependency source.
 - `artifacts/SHA256SUMS.txt`: package checksums.
 - `artifacts/tests/previews/`: off-screen launcher/menu renders produced by the checks.
 
@@ -48,6 +48,8 @@ The source includes the MIT-licensed injection backend pinned to an upstream com
 
 ## What changed
 
+Version 4.2.0 reduces menu work when closed and while viewing or scrolling pages. Searchable catalogs draw the visible rows, panel text updates when values change, and opacity changes reuse the theme. Optional diagnostics record frame timing, menu draw time, and managed memory in the game log. [4.2.0 release notes](docs/release-notes-4.2.0.md)
+
 The launcher detects the correct game process, validates bundle hashes and checks game compatibility, keeps native injection in a separate helper, and waits for a startup marker written by the menu. A durable per-process attempt gate prevents duplicate injection and unsafe retries after timeouts. A different game version shows an amber warning and leaves **Inject menu** available without an extra confirmation. Rebuilding against the current game is recommended when features fail.
 
 Menu startup waits for catalog availability and creates Unity objects on the game's main thread. Unload no longer loops around deferred `Destroy`. Owned textures and Addressables handles are released; icon loading has a 128-entry cache; enemy collection reuses a list at 10 Hz; ESP draws only during repaint; idle stat modifiers avoid repeated recalculation. Managed feature failures back off and pause after repeated errors instead of flooding each frame.
@@ -56,7 +58,7 @@ The native backend releases reserved pages with `MEM_RELEASE`, closes thread/pro
 
 All existing rarity/DLC sections, catalog icons, item/removal/equipment/chest search, item packs, portals, ESP and resize/back-key features are retained. The **Cheats** section sits directly below Overview and groups resources, survival, movement, combat, stages and loot. It includes eight new character cheats and the former World Cheats controls, plus moved resource, God Mode, Aimbot, Infinite Skills, Flight and instant-charging controls. See [Cheats](docs/cheats.md) for controls and limits.
 
-See [4.1.4 release notes](docs/release-notes-4.1.4.md), [item packs](docs/item-packs.md), [portal images](docs/portal-icons.md), and [architecture and validation](docs/ARCHITECTURE.md).
+See [item packs](docs/item-packs.md), [portal images](docs/portal-icons.md), and [architecture and validation](docs/ARCHITECTURE.md).
 
 Automated checks do not inject a running game. Native injection and gameplay must still be tested in-game; these changes reduce identified risks and cannot guarantee a crash-free game session.
 

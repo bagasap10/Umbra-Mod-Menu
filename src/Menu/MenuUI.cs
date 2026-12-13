@@ -1,6 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
-using System.Linq;
+using System.Runtime.CompilerServices;
 using UnityEngine;
 
 namespace UmbraMenu
@@ -21,6 +22,22 @@ namespace UmbraMenu
             "General packs and CHEF recipes, sorted by value.", "Review the contents, then give the complete pack.", "Resources, survival, movement, combat and world cheats." };
 
         internal static readonly int[] SidebarPages = { 0, 20, 1, 2, 3, 4, 5, 6, 7 };
+        private static readonly string[] overviewCaptions = CreateOverviewCaptions();
+        private static readonly string[] breadcrumbs = new string[names.Length];
+        private static readonly int[] pageCategories = new int[names.Length];
+        private static readonly ConditionalWeakTable<IButton, RowLabel> rowLabels = new ConditionalWeakTable<IButton, RowLabel>();
+        private static readonly GUI.WindowFunction drawWindow = DrawWindow;
+        private const string VersionCaption = "v" + UmbraMenu.VERSION;
+        private const string BadgeTitle = "UMBRA / " + VersionCaption + " / " + UmbraMenu.DLC_NAME;
+
+        private static KeyCode shortcutKey;
+        private static string toggleShortcut, openHint, closeHint, footerHint;
+        private static string watermarkTitle, sidebarStatus;
+        private static int badgeStatus = -1;
+        private static List<Menu> pageRegistry;
+        private static Menu shownMenu;
+        private static List<Button> capturedRows;
+        private static int capturedControl, capturedFirst, capturedEnd;
         private static Rect window;
         private static Rect body;
         private static float rowWidth;
@@ -44,22 +61,46 @@ namespace UmbraMenu
 
         public static string ToggleShortcut
         {
-            get
+            get { RefreshShortcut(); return toggleShortcut; }
+        }
+
+        private static void RefreshShortcut()
+        {
+            KeyCode key = UmbraMenu.keybindDict.TryGetValue("MAIN MENU", out Keybind binding) ? binding.KeyCode : KeyCode.Insert;
+            if (toggleShortcut != null && key == shortcutKey) return;
+            shortcutKey = key;
+            if (key == KeyCode.None || key == KeyCode.Keypad0) toggleShortcut = "Num 0";
+            else
             {
-                KeyCode key = UmbraMenu.keybindDict.TryGetValue("MAIN MENU", out Keybind binding) ? binding.KeyCode : KeyCode.Insert;
-                if (key == KeyCode.None || key == KeyCode.Keypad0) return "Num 0";
                 string name = key.ToString();
                 if (name.StartsWith("Keypad", StringComparison.Ordinal)) name = "Num " + name.Substring(6);
-                return name + " / Num 0";
+                toggleShortcut = name + " / Num 0";
             }
+            openHint = toggleShortcut + "  |  Open menu";
+            closeHint = toggleShortcut + "  |  Close menu";
+            footerHint = toggleShortcut + "  Toggle menu";
         }
+
+        private static void RefreshBadge()
+        {
+            int status = Loader.devBuild ? 2 : Loader.updateAvailable ? 1 : 0;
+            if (badgeStatus == status) return;
+            badgeStatus = status;
+            watermarkTitle = status == 2 ? BadgeTitle + " / DEV" : status == 1 ? BadgeTitle + " / UPDATE AVAILABLE" : BadgeTitle;
+            sidebarStatus = status == 2 ? "Development build" : status == 1 ? "Update available" : UmbraMenu.DLC_NAME;
+        }
+
+        internal static bool NeedsDraw(EventType eventType) => eventType == EventType.Repaint || UmbraMenu.mainMenu.IsEnabled()
+            || shownMenu != null || resizing != ResizeEdges.None || cursorDirection >= 0 || capturedRows != null;
 
         public static void DrawWatermark()
         {
-            UITheme.Prepare();
+            bool open = UmbraMenu.mainMenu.IsEnabled();
+            if (!open && Event.current.type != EventType.Repaint) return;
+            RefreshShortcut();
+            RefreshBadge();
             float width = Mathf.Min(390, Mathf.Max(0, Screen.width - 16));
             float left = Screen.width - width - 8;
-            string status = Loader.devBuild ? " / DEV" : Loader.updateAvailable ? " / UPDATE AVAILABLE" : "";
             int previousDepth = GUI.depth;
             Color previousColor = GUI.color;
             try
@@ -68,8 +109,8 @@ namespace UmbraMenu
                 GUI.depth = -99;
                 GUI.color = Color.white;
                 GUI.Box(new Rect(left, 8, width, 52), "", UITheme.GroupStyle);
-                GUI.Label(new Rect(left + 2, 9, width - 4, 25), "UMBRA / v" + UmbraMenu.VERSION + " / " + UmbraMenu.DLC_NAME + status, UITheme.Label);
-                GUI.Label(new Rect(left + 2, 32, width - 4, 22), ToggleShortcut + "  |  " + (UmbraMenu.mainMenu.IsEnabled() ? "Close menu" : "Open menu"), UITheme.Hint);
+                GUI.Label(new Rect(left + 2, 9, width - 4, 25), watermarkTitle, UITheme.Label);
+                GUI.Label(new Rect(left + 2, 32, width - 4, 22), open ? closeHint : openHint, UITheme.Hint);
             }
             finally { GUI.depth = previousDepth; GUI.color = previousColor; }
         }
@@ -181,6 +222,9 @@ namespace UmbraMenu
         {
             EndResize(false);
             UpdateResizeCursor(ResizeEdges.None);
+            ClearRowCapture();
+            shownMenu = null;
+            pageRegistry = null;
         }
 
         public static void ResetWindow()
@@ -192,6 +236,12 @@ namespace UmbraMenu
         public static void SyncPage()
         {
             if (UmbraMenu.menus == null || UmbraMenu.menus.Count == 0) return;
+            if (!ReferenceEquals(pageRegistry, UmbraMenu.menus))
+            {
+                pageRegistry = UmbraMenu.menus;
+                InvalidateBreadcrumbs();
+                SyncActivatingButtons();
+            }
             if (!CanUsePage(ActiveMenuId)) { NavigateTo(0); return; }
             int requested = UmbraMenu.previousMenuOpen;
             if (requested > 0 && CanUsePage(requested) && UmbraMenu.menus[requested].IsEnabled())
@@ -218,6 +268,7 @@ namespace UmbraMenu
             }
             clearFocus = true;
             CancelKeybindCapture();
+            ClearRowCapture();
             for (int i = 1; i < branch.Length; i++)
                 if (!branch[i] && UmbraMenu.menus[i].IsEnabled()) UmbraMenu.menus[i].SetEnabled(false);
             // Ancestors remain available to Back, but only the selected page is drawn.
@@ -228,6 +279,18 @@ namespace UmbraMenu
             Navigation.menuIndex = id;
             Navigation.buttonIndex = 1;
             UmbraMenu.scrolled = false;
+            SyncActivatingButtons();
+        }
+
+        internal static void SyncActivatingButtons()
+        {
+            for (int i = 1; i < UmbraMenu.menus.Count; i++)
+            {
+                Menu menu = UmbraMenu.menus[i];
+                Button activator = menu.GetActivatingButton();
+                if (activator != null && activator.IsEnabled() != menu.IsEnabled())
+                    activator.SetEnabled(menu.IsEnabled());
+            }
         }
 
         public static void Back()
@@ -242,7 +305,16 @@ namespace UmbraMenu
             }
         }
 
-        public static bool IsSearchFocused => UmbraMenu.menus.Any(menu => menu.IsSearchFocused());
+        public static bool IsSearchFocused
+        {
+            get
+            {
+                if (UmbraMenu.mainMenu?.IsEnabled() == false) return false;
+                foreach (Menu menu in UmbraMenu.menus)
+                    if (menu.IsSearchFocused()) return true;
+                return false;
+            }
+        }
 
         public static bool HandleBackShortcut()
         {
@@ -255,14 +327,28 @@ namespace UmbraMenu
         public static void CancelKeybindCapture()
         {
             UmbraMenu.listenForKeybind = false;
-            if (UmbraMenu.menus.Count > 16)
-                foreach (Button button in UmbraMenu.menus[16].GetButtons() ?? Enumerable.Empty<Button>()) button.SetEnabled(false);
+            if (UmbraMenu.menus.Count > 16 && UmbraMenu.menus[16].GetButtons() is List<Button> rows)
+                foreach (Button button in rows)
+                    if (button.IsEnabled()) button.SetEnabled(false);
         }
 
         public static void Draw()
         {
+            if (!UmbraMenu.mainMenu.IsEnabled())
+            {
+                if (shownMenu != null)
+                {
+                    shownMenu.ClearSearchFocus();
+                    shownMenu = null;
+                    clearFocus = true;
+                }
+                if (resizing != ResizeEdges.None) EndResize(true);
+                UpdateResizeCursor(ResizeEdges.None);
+                ClearRowCapture();
+                return;
+            }
             SyncPage();
-            if (!UmbraMenu.mainMenu.IsEnabled()) { EndResize(true); UpdateResizeCursor(ResizeEdges.None); return; }
+            if (shownMenu == null) SyncActivatingButtons();
             UITheme.Prepare();
             if (!initialized)
             {
@@ -280,7 +366,7 @@ namespace UmbraMenu
                 GUI.skin = UITheme.MenuSkin;
                 GUI.depth = -100;
                 GUI.color = Color.white;
-                window = GUI.Window(198704, window, DrawWindow, "", GUIStyle.none);
+                window = GUI.Window(198704, window, drawWindow, "", GUIStyle.none);
             }
             finally { GUI.skin = previousSkin; GUI.depth = previousDepth; GUI.color = previousColor; }
         }
@@ -299,9 +385,9 @@ namespace UmbraMenu
             GUI.Label(new Rect(60, 17, rail - 64, 31), "UMBRA", rail < 160 ? UITheme.CompactBrand : UITheme.Brand);
             GUI.Label(new Rect(6, 58, rail - 12, 20), "RISK OF RAIN 2", UITheme.Caption);
 
-            int category = CategoryFor(ActiveMenuId);
-            string breadcrumb = SidebarPages.Contains(ActiveMenuId) ? "WORKSPACE / " + names[ActiveMenuId] : names[category] + " / " + names[ActiveMenuId];
-            GUI.Label(new Rect(rail + 10, 9, window.width - rail - 118, 20), breadcrumb, UITheme.Caption);
+            PrepareBreadcrumb(ActiveMenuId);
+            int category = pageCategories[ActiveMenuId];
+            GUI.Label(new Rect(rail + 10, 9, window.width - rail - 118, 20), breadcrumbs[ActiveMenuId], UITheme.Caption);
             GUI.Label(new Rect(rail + 10, 29, window.width - rail - 118, 31), ActiveMenuId == 19 ? UmbraMenu.menus[ActiveMenuId].GetTitle() : names[ActiveMenuId], UITheme.Title);
             GUI.Label(new Rect(rail + 10, 60, window.width - rail - 22, 22), descriptions[ActiveMenuId], UITheme.Hint);
             if (ActiveMenuId > 0 && GUI.Button(new Rect(window.width - 112, 27, 56, 30), "Back", UITheme.SmallButton)) Back();
@@ -326,18 +412,26 @@ namespace UmbraMenu
                 GUI.enabled = oldEnabled;
             }
             GUI.EndScrollView();
-            GUI.Label(new Rect(6, window.height - 107, rail - 12, 24), "v" + UmbraMenu.VERSION, UITheme.Caption);
-            GUI.Label(new Rect(6, window.height - 84, rail - 12, 22), Loader.devBuild ? "Development build" : Loader.updateAvailable ? "Update available" : UmbraMenu.DLC_NAME, UITheme.Caption);
+            RefreshBadge();
+            GUI.Label(new Rect(6, window.height - 107, rail - 12, 24), VersionCaption, UITheme.Caption);
+            GUI.Label(new Rect(6, window.height - 84, rail - 12, 22), sidebarStatus, UITheme.Caption);
 
             body = new Rect(rail + 24, 105, window.width - rail - 48, window.height - 164);
+            Menu active = UmbraMenu.menus[ActiveMenuId];
+            if (!ReferenceEquals(shownMenu, active))
+            {
+                active.OnShown();
+                shownMenu = active;
+            }
             if (ActiveMenuId == 0) DrawOverview();
-            else UmbraMenu.menus[ActiveMenuId].Draw();
+            else active.Draw();
 
             UITheme.Fill(new Rect(20, window.height - 25, 5, 5), CanUsePages ? UITheme.Accent : UITheme.Muted);
             GUI.Label(new Rect(22, window.height - 39, rail - 22, 36), CanUsePages ? "Run active" : "Waiting for a player", UITheme.Caption);
             string hint = resizing != ResizeEdges.None ? "Release to save size  /  Esc to cancel" : UmbraMenu.listenForKeybind ? "Press a key to bind  /  Esc to cancel" : UmbraMenu.menus[ActiveMenuId].IsSearchFocused() ? "Enter / Esc  Finish search" : UmbraMenu.AllowNavigation ? "Num 1 Back  /  2 / 8 Select  /  5 Apply  /  4 / 6 Adjust" : "Num 1 Back  /  Wheel to scroll  /  Drag edges to resize";
             GUI.Label(new Rect(rail + 10, window.height - 42, window.width - rail - 36, 20), hint, UITheme.Caption);
-            GUI.Label(new Rect(rail + 10, window.height - 23, window.width - rail - 36, 18), ToggleShortcut + "  Toggle menu", UITheme.Caption);
+            RefreshShortcut();
+            GUI.Label(new Rect(rail + 10, window.height - 23, window.width - rail - 36, 18), footerHint, UITheme.Caption);
             DrawResizeBorder();
             // Only the header is draggable. Clicking any row never hides the menu.
             if (resizing == ResizeEdges.None) GUI.DragWindow(new Rect(18, 18, window.width - 140, 68));
@@ -368,10 +462,34 @@ namespace UmbraMenu
             UmbraMenu.mainMenu.Draw();
         }
 
-        private static int CategoryFor(int page)
+        private static string[] CreateOverviewCaptions()
         {
-            for (int depth = 0; !SidebarPages.Contains(page) && depth < names.Length; depth++) { if (page < 0 || page >= UmbraMenu.menus.Count) return 0; page = UmbraMenu.menus[page].GetPrevMenuId(); }
-            return SidebarPages.Contains(page) ? page : 0;
+            var captions = new string[descriptions.Length];
+            for (int i = 0; i < captions.Length; i++)
+            {
+                int period = descriptions[i].IndexOf('.');
+                captions[i] = period < 0 ? descriptions[i] : descriptions[i].Substring(0, period);
+            }
+            return captions;
+        }
+
+        internal static void InvalidateBreadcrumbs() => Array.Clear(breadcrumbs, 0, breadcrumbs.Length);
+
+        private static void PrepareBreadcrumb(int page)
+        {
+            if (breadcrumbs[page] != null) return;
+            int ancestor = page;
+            for (int depth = 0; Array.IndexOf(SidebarPages, ancestor) < 0; depth++)
+            {
+                if (ancestor < 0 || ancestor >= UmbraMenu.menus.Count || depth == names.Length)
+                {
+                    ancestor = 0;
+                    break;
+                }
+                ancestor = UmbraMenu.menus[ancestor].GetPrevMenuId();
+            }
+            pageCategories[page] = ancestor;
+            breadcrumbs[page] = (page == ancestor ? "WORKSPACE" : names[ancestor]) + " / " + names[page];
         }
 
         public static void DrawRows(IMenu menu)
@@ -399,9 +517,64 @@ namespace UmbraMenu
             menu.CurrentScrollPosition = GUI.BeginScrollView(viewport, scroll, new Rect(0, 0, rowWidth, height), false, false, GUIStyle.none, UITheme.ScrollTrack);
             visibleRowTop = menu.CurrentScrollPosition.y;
             visibleRowBottom = visibleRowTop + viewport.height;
-            // Override only our scrollbar's thumb; never mutate GUI.skin.
-            foreach (Button button in menu.Buttons) button.Draw();
+            if (menu is SearchableListMenu catalog && catalog.HasOrderedRows)
+                DrawCatalogRows(menu.Buttons);
+            else
+            {
+                ClearRowCapture();
+                foreach (Button button in menu.Buttons) button.Draw();
+            }
             GUI.EndScrollView();
+        }
+
+        private static float RowTop(Button row) => (row.GetId() - 1) * UITheme.RowPitch;
+
+        private static void DrawCatalogRows(List<Button> rows)
+        {
+            // IDs are checked on list replacement. Searching by ID preserves gaps and partial rows.
+            int low = 0, high = rows.Count;
+            while (low < high)
+            {
+                int middle = low + (high - low) / 2;
+                if (RowTop(rows[middle]) + UITheme.RowHeight < visibleRowTop) low = middle + 1;
+                else high = middle;
+            }
+            int first = low, end = first;
+            while (end < rows.Count && RowTop(rows[end]) <= visibleRowBottom) end++;
+
+            // Unity assigns button IDs in draw order. Keep the pressed range in that
+            // order until mouse-up, even when the viewport moves during the press.
+            if (ReferenceEquals(rows, capturedRows) && GUIUtility.hotControl == capturedControl)
+            {
+                DrawRange(rows, capturedFirst, capturedEnd);
+                DrawRange(rows, first, Math.Min(end, capturedFirst));
+                DrawRange(rows, Math.Max(first, capturedEnd), end);
+                if (GUIUtility.hotControl != capturedControl) ClearRowCapture();
+                return;
+            }
+            ClearRowCapture();
+
+            bool mouseDown = Event.current.type == EventType.MouseDown && GUIUtility.hotControl == 0;
+            DrawRange(rows, first, end);
+            if (mouseDown && GUIUtility.hotControl != 0)
+            {
+                capturedRows = rows;
+                capturedControl = GUIUtility.hotControl;
+                capturedFirst = first;
+                capturedEnd = end;
+            }
+        }
+
+        private static void DrawRange(List<Button> rows, int first, int end)
+        {
+            for (int i = first; i < end; i++) rows[i].Draw();
+        }
+
+        private static void ClearRowCapture()
+        {
+            if (capturedRows == null) return;
+            if (GUIUtility.hotControl == capturedControl) GUIUtility.hotControl = 0;
+            capturedRows = null;
         }
 
         private static Rect RowRect(int menu, int position)
@@ -427,7 +600,7 @@ namespace UmbraMenu
             int menu = button.ParentMenu.GetId();
             Rect rect = RowRect(menu, button.Position);
             if (button is DividerButton divider) { divider.DrawHeading(rect); return; }
-            string label = DisplayText(button.Text);
+            string label = rowLabels.GetOrCreateValue(button).Get(button.Text);
             if (button is TextButton)
             {
                 GUI.Box(rect, "", UITheme.GroupStyle);
@@ -470,7 +643,7 @@ namespace UmbraMenu
             }
             GUI.Label(labelRect, label, labelStyle);
             if (card)
-                GUI.Label(new Rect(rect.x, rect.y + 36, rect.width - 26, 28), descriptions[button.Position == 9 ? 20 : button.Position].Split('.')[0], UITheme.Caption);
+                GUI.Label(new Rect(rect.x, rect.y + 36, rect.width - 26, 28), overviewCaptions[button.Position == 9 ? 20 : button.Position], UITheme.Caption);
             Rect badgeRect = new Rect(actionRect.xMax - badgeWidth - 12, actionRect.y + (actionRect.height - 20) / 2, badgeWidth, 20);
             if (toggle && child < 0 && !confirmation && !keybind) GUI.Box(badgeRect, badge, button.Enabled ? UITheme.SwitchOn : UITheme.SwitchOff);
             else GUI.Label(badgeRect, badge, UITheme.Badge);
@@ -495,6 +668,21 @@ namespace UmbraMenu
                 if (activator != null && activator.GetParentMenu().GetId() == parent && activator.GetId() == position) return menu.GetId();
             }
             return -1;
+        }
+
+        private sealed class RowLabel
+        {
+            private string source, display;
+
+            public string Get(string text)
+            {
+                if (display == null || !string.Equals(text, source, StringComparison.Ordinal))
+                {
+                    source = text;
+                    display = DisplayText(text);
+                }
+                return display;
+            }
         }
 
         internal static string DisplayText(string text)

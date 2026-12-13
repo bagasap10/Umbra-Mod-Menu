@@ -4,7 +4,7 @@ using UnityEngine;
 using RoR2;
 using UnityEngine.SceneManagement;
 using System.Linq;
-using System.Text.RegularExpressions;
+using Stopwatch = System.Diagnostics.Stopwatch;
 
 namespace UmbraMenu
 {
@@ -12,7 +12,7 @@ namespace UmbraMenu
     {
         public const string
             NAME = "U M B R A",
-            VERSION = "4.1.4",
+            VERSION = "4.2.0",
             DLC_NAME = "Hallowed Concepts";
 
 
@@ -174,12 +174,22 @@ namespace UmbraMenu
         private bool ready;
         private SafeRoutine[] routines;
         private SafeRoutine drawRoutine, espRoutine, fixedRoutine;
-        private float nextEnemyRefresh, nextPanelRefresh;
+        private float nextEnemyRefresh;
+        private MenuPerformance performance;
 
         private void OnGUI()
         {
             if (!ready) return;
-            drawRoutine.Run();
+            if (MenuUI.NeedsDraw(Event.current.type))
+            {
+                if (performance == null) drawRoutine.Run();
+                else
+                {
+                    long start = Stopwatch.GetTimestamp();
+                    try { drawRoutine.Run(); }
+                    finally { performance.RecordGuiPass(Stopwatch.GetTimestamp() - start); }
+                }
+            }
             if (Event.current.type == EventType.Repaint) espRoutine.Run();
         }
 
@@ -246,7 +256,6 @@ namespace UmbraMenu
                     new SafeRoutine("Inventory refresh", () => inventoryItemListMenu.RefreshInventory()),
                     new SafeRoutine("Interactables refresh", Menus.Render.RefreshInteractablesIfNeeded),
                     new SafeRoutine("Navigation", UpdateNavIndexRoutine),
-                    new SafeRoutine("Panels", RefreshPanels),
                     new SafeRoutine("Keybind capture", SetKeybindRoutine),
                     new SafeRoutine("Full menu", ForceFullMenuRoutine)
                 };
@@ -256,6 +265,7 @@ namespace UmbraMenu
                 SceneManager.activeSceneChanged += OnSceneLoaded;
                 mainMenu.SetEnabled(true);
                 MenuUI.NavigateTo(0);
+                performance = MenuPerformance.CreateIfEnabled(Debug.Log);
                 ready = true;
                 Loader.Report("ready", "Menu ready.", MenuUI.ToggleShortcut);
             }
@@ -268,18 +278,10 @@ namespace UmbraMenu
             }
         }
 
-        private void RefreshPanels()
-        {
-            if (!mainMenu.IsEnabled() || Time.unscaledTime < nextPanelRefresh) return;
-            nextPanelRefresh = Time.unscaledTime + .1f;
-            Menus.ViewStats.UpdateViewStats();
-            UpdateMainButtonsRoutine();
-            UpdateKeybindButtonRoutine();
-        }
-
         public void Update()
         {
             if (!ready) return;
+            performance?.RecordFrame(Time.unscaledDeltaTime, Stopwatch.GetTimestamp());
             currentScene = SceneManager.GetActiveScene();
             foreach (var routine in routines) routine.Run();
         }
@@ -320,7 +322,7 @@ namespace UmbraMenu
             Menus.Render.DisableInteractables();
             if (Menus.Render.renderInteractables) Menus.Render.EnableInteractables();
             Menus.Teleporter.ReleaseAssets();
-            nextEnemyRefresh = nextPanelRefresh = 0;
+            nextEnemyRefresh = 0;
             if (routines != null) foreach (var routine in routines) routine.Reset();
             drawRoutine?.Reset(); espRoutine?.Reset(); fixedRoutine?.Reset();
             if (s2 != null)
@@ -546,38 +548,6 @@ namespace UmbraMenu
             }
         }
 
-        private void UpdateMainButtonsRoutine()
-        {
-            ((Menus.CheatsMenu)cheatsMenu).RefreshControls();
-            if (mainMenu.IsEnabled())
-            {
-                for (int i = 1; i < menus.Count; i++)
-                {
-                    if (menus[i].IsEnabled())
-                    {
-                        menus[i].GetActivatingButton()?.SetEnabled(true);
-                    }
-                    else
-                    {
-                        menus[i].GetActivatingButton()?.SetEnabled(false);
-
-                    }
-                }
-            }
-        }
-
-        private void UpdateKeybindButtonRoutine()
-        {
-            if (listenForKeybind && keybindListMenu.IsEnabled())
-            {
-                // Keep one capture row active; iterate actual rows, not one-based IDs.
-                Button active = Utility.GetEnabledKeybindButton();
-                if (active != null)
-                    foreach (Button row in keybindListMenu.GetButtons())
-                        if (row != active) row.SetEnabled(false);
-            }
-        }
-
         private void UpdateNavIndexRoutine()
         {
             if (navigationToggle && !IsItemSearchFocused())
@@ -588,84 +558,42 @@ namespace UmbraMenu
 
         private void SetKeybindRoutine()
         {
-            if (listenForKeybind && !IsItemSearchFocused())
+            if (!listenForKeybind || IsItemSearchFocused()) return;
+
+            Button button = Utility.GetEnabledKeybindButton();
+            if (button == null)
             {
-                Dictionary<string, string> numKeys = new Dictionary<string, string>()
-                {
-                    { "0", "Alpha0" },
-                    { "1", "Alpha1" },
-                    { "2", "Alpha2" },
-                    { "3", "Alpha3" },
-                    { "4", "Alpha4" },
-                    { "5", "Alpha5" },
-                    { "6", "Alpha6" },
-                    { "7", "Alpha7" },
-                    { "8", "Alpha8" },
-                    { "9", "Alpha9" },
-                };
-                Regex rgAlpha = new Regex(@"^[A-Z]$");
-                Regex rgNum = new Regex(@"^[0-9]$");
-                Button button = Utility.GetEnabledKeybindButton();
-                if (button == null) { listenForKeybind = false; return; }
-                string newKeybind = Input.inputString;
-                if (newKeybind.Length > 1)
-                {
-                    newKeybind = newKeybind.First().ToString().ToUpper() + newKeybind.Substring(1);
-                }
-                else
-                {
-                    newKeybind = newKeybind.ToUpper();
-                }
-
-                bool validKeybind = newKeybind != "V" && newKeybind != "W" && newKeybind != "A" && newKeybind != "S" && newKeybind != "D" && rgAlpha.IsMatch(newKeybind) && newKeybind != "" && newKeybind != " " && newKeybind != null;
-                if (validKeybind)
-                {
-                    KeyCode keyCode = (KeyCode)Enum.Parse(typeof(KeyCode), newKeybind);
-                    if (!Utility.KeyCodeInUse(keyCode))
-                    {
-                        string keybindName = button.GetOffText().Split(new string[] { " :" }, StringSplitOptions.None)[0];
-                        keybindDict[keybindName].KeyCode = keyCode;
-                        listenForKeybind = false;
-                        button.SetEnabled(false);
-                        Utility.SaveSettings();
-                        Utility.SoftResetMenu(true);
-                    }
-                    else
-                    {
-                        Keybind keybind = Utility.FindKeybindByKeyCode(keyCode);
-                        keybind.KeyCode = KeyCode.None;
-
-                        string keybindName = button.GetOffText().Split(new string[] { " :" }, StringSplitOptions.None)[0];
-                        keybindDict[keybindName].KeyCode = keyCode;
-                        listenForKeybind = false;
-                        button.SetEnabled(false);
-                        Utility.SaveSettings();
-                        Utility.SoftResetMenu(true);
-                    }
-                }
-                else if (!validKeybind && rgNum.IsMatch(newKeybind))
-                {
-                    newKeybind = numKeys[newKeybind];
-                    if (newKeybind != "Alpha0")
-                    {
-                        string keybindName = button.GetOffText().Split(new string[] { " :" }, StringSplitOptions.None)[0];
-                        keybindDict[keybindName].KeyCode = (KeyCode)Enum.Parse(typeof(KeyCode), newKeybind);
-                        listenForKeybind = false;
-                        button.SetEnabled(false);
-                        Utility.SaveSettings();
-                        Utility.SoftResetMenu(true);
-                    }
-                    else
-                    {
-                        string keybindName = button.GetOffText().Split(new string[] { " :" }, StringSplitOptions.None)[0];
-                        keybindDict[keybindName].KeyCode = KeyCode.None;
-                        listenForKeybind = false;
-                        button.SetEnabled(false);
-                        Utility.SaveSettings();
-                        Utility.SoftResetMenu(true);
-                    }
-                }
+                listenForKeybind = false;
+                return;
             }
+
+            // Clicking a binding clears the previous selection. Also handle restored row state.
+            foreach (Button row in keybindListMenu.GetButtons())
+                if (row != button && row.IsEnabled()) row.SetEnabled(false);
+
+            string input = Input.inputString;
+            if (string.IsNullOrEmpty(input)) return;
+            char character = char.ToUpper(input[0]);
+            KeyCode keyCode;
+            if (input.Length == 1 && character >= '0' && character <= '9')
+                keyCode = character == '0' ? KeyCode.None : (KeyCode)((int)KeyCode.Alpha0 + character - '0');
+            else if ((input.Length == 1 || (input.Length == 2 && input[1] == '\n'))
+                && character >= 'A' && character <= 'Z'
+                && character != 'V' && character != 'W' && character != 'A' && character != 'S' && character != 'D')
+            {
+                keyCode = (KeyCode)((int)KeyCode.A + character - 'A');
+                if (Utility.KeyCodeInUse(keyCode)) Utility.FindKeybindByKeyCode(keyCode).KeyCode = KeyCode.None;
+            }
+            else return;
+
+            string label = button.GetOffText();
+            int separator = label.IndexOf(" :", StringComparison.Ordinal);
+            string bindingName = separator < 0 ? label : label.Substring(0, separator);
+            keybindDict[bindingName].KeyCode = keyCode;
+            listenForKeybind = false;
+            button.SetEnabled(false);
+            Utility.SaveSettings();
+            Utility.SoftResetMenu(true);
         }
 
         private void ForceFullMenuRoutine()

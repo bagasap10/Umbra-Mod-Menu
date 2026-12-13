@@ -14,7 +14,7 @@ namespace UmbraMenu
         public int NumberOfButtons { get; set; }
         public Button ActivatingButton { get; set; }
         public int PrevMenuId { get; set; }
-        public List<Button> Buttons { get; set; }
+        public virtual List<Button> Buttons { get; set; }
         public virtual float ContentOffset => 0f;
         public virtual bool Enabled
         {

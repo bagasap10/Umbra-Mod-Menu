@@ -464,15 +464,10 @@ namespace UmbraMenu
         #region Keybind Utility
         public static Button GetEnabledKeybindButton()
         {
-            Menu keybindMenu = UmbraMenu.menus[16];
-            for (int i = 0; i < keybindMenu.GetNumberOfButtons(); i++)
-            {
-                Button button = keybindMenu.GetButtons()[i];
-                if (button.IsEnabled())
-                {
-                    return button;
-                }
-            }
+            List<Button> rows = UmbraMenu.menus[16].GetButtons();
+            if (rows != null)
+                foreach (Button button in rows)
+                    if (button.IsEnabled()) return button;
             return null;
         }
 

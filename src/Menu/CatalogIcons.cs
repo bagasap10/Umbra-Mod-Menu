@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using RoR2;
 using UnityEngine;
@@ -13,6 +14,7 @@ namespace UmbraMenu
         {
             public AsyncOperationHandle<Sprite> Handle;
             public long Used;
+            public bool FailedToStart;
         }
         private static readonly Dictionary<object, Entry> loads = new Dictionary<object, Entry>();
         private static long clock;
@@ -24,10 +26,26 @@ namespace UmbraMenu
             if (legacyIcon) return legacyIcon;
             if (reference == null || !reference.RuntimeKeyIsValid()) return null;
             object key = reference.RuntimeKey;
-            if (!loads.TryGetValue(key, out var entry))
+            if (loads.TryGetValue(key, out var entry) && !entry.FailedToStart && !entry.Handle.IsValid())
+            {
+                // A stale handle no longer owns an Addressables reference.
+                loads.Remove(key);
+                entry = null;
+            }
+            if (entry == null)
             {
                 if (loads.Count >= MaximumLoads && !EvictOldestCompleted()) return null;
-                entry = new Entry { Handle = Addressables.LoadAssetAsync<Sprite>(key) };
+                entry = new Entry();
+                try
+                {
+                    entry.Handle = Addressables.LoadAssetAsync<Sprite>(key);
+                    entry.FailedToStart = !entry.Handle.IsValid();
+                }
+                catch (Exception error)
+                {
+                    entry.FailedToStart = true;
+                    Debug.LogWarning("Umbra: icon load failed: " + error.Message);
+                }
                 loads.Add(key, entry);
             }
             entry.Used = ++clock;
@@ -48,18 +66,21 @@ namespace UmbraMenu
             if (oldest == null) return false;
             var evicted = loads[oldest].Handle;
             loads.Remove(oldest);
-            if (evicted.IsValid()) Addressables.Release(evicted);
+            ReleaseHandle(evicted);
             return true;
+        }
+
+        private static void ReleaseHandle(AsyncOperationHandle<Sprite> handle)
+        {
+            try { if (handle.IsValid()) Addressables.Release(handle); }
+            catch (Exception error) { Debug.LogWarning("Umbra: icon cleanup failed: " + error.Message); }
         }
 
         public static void Release()
         {
-            foreach (var entry in loads.Values)
-            {
-                try { if (entry.Handle.IsValid()) Addressables.Release(entry.Handle); }
-                catch (System.Exception error) { Debug.LogWarning("Umbra: icon cleanup failed: " + error.Message); }
-            }
-            loads.Clear(); clock = 0;
+            foreach (var entry in loads.Values) ReleaseHandle(entry.Handle);
+            loads.Clear();
+            clock = 0;
         }
     }
 }

@@ -212,7 +212,6 @@ partial class Checks
 
         var menu=new CheatsMenu(); Root.menus[20]=Root.cheatsMenu=menu;
         Assert(MenuUI.SidebarPages.Take(3).SequenceEqual(new[]{0,20,1}), "Cheats must appear directly below Overview and above Player.");
-        Assert((int)typeof(MenuUI).GetMethod("CategoryFor",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static).Invoke(null,new object[]{20})==20, "Cheats must select its own sidebar category.");
         Assert(Root.playerMenu.GetButtons().Select(b=>b.GetId()).SequenceEqual(Enumerable.Range(1,6)) && !Root.playerMenu.GetButtons().Any(b=>System.Text.RegularExpressions.Regex.IsMatch(Row(b).Text,"GIVE MONEY|GIVE LUNAR|GIVE EXPERIENCE|GOD MODE|AIMBOT|INFINITE SKILLS")), "Player must retain six character tools without duplicate moved controls.");
         Assert(Root.movementMenu.GetButtons().Select(b=>b.GetId()).SequenceEqual(new[]{1,2}) && !Root.movementMenu.GetButtons().Any(b=>Row(b).Text.Contains("FLIGHT")), "Movement must retain sprint and jump pack with contiguous IDs.");
         foreach(var name in new[]{"God Mode","Aimbot","Infinite Skills","Flight"})
@@ -242,6 +241,11 @@ partial class Checks
         Assert(Navigation.buttonIndex==2, "Keyboard navigation must skip headings and help rows.");
         Screen.width=1000; Screen.height=800; Root.WindowWidth=680; Root.WindowHeight=560; MenuUI.ResetWindow();
         Event.current=new Event {type=EventType.Repaint}; Root.navigationToggle=false; GUI.StartCanvas(); MenuUI.Draw();
+        Assert(GUI.Labels.ContainsKey("WORKSPACE / Cheats"), "Cheats must select its own sidebar category.");
+        string stageLabel = Row(stageButton).Text;
+        Time.unscaledTime += 1;
+        MenuUI.Draw();
+        Assert(ReferenceEquals(stageLabel, Row(stageButton).Text), "An unchanged Cheats value must retain its existing label.");
         GUI.Save("artifacts/tests/previews/cheats-resources.png");
         menu.SetScrollPosition(new Vector2(0,1000)); GUI.StartCanvas(); MenuUI.Draw(); GUI.Save("artifacts/tests/previews/cheats-combat.png");
         MenuUI.Back(); Assert(MenuUI.ActiveMenuId==0 && WorldCheats.FreeShopping,"Leaving the submenu must preserve the chosen cheats.");

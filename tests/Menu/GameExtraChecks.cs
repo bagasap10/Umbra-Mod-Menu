@@ -62,10 +62,10 @@ namespace UnityEngine.Networking
 namespace UnityEngine.ResourceManagement.AsyncOperations
 {
     public enum AsyncOperationStatus { None,Succeeded,Failed }
-    public class State<T> { public T Result; public bool Done; public AsyncOperationStatus Status; public Action<AsyncOperationHandle<T>> Callbacks; }
+    public class State<T> { public T Result; public bool Valid=true,Done; public AsyncOperationStatus Status; public Action<AsyncOperationHandle<T>> Callbacks; }
     public struct AsyncOperationHandle<T>
     {
-        public State<T> State; public bool IsValid()=>State!=null; public bool IsDone { get { return State.Done; } } public T Result { get { return State.Result; } } public AsyncOperationStatus Status { get { return State.Status; } }
+        public State<T> State; public bool IsValid()=>State!=null&&State.Valid; public bool IsDone { get { return State.Done; } } public T Result { get { return State.Result; } } public AsyncOperationStatus Status { get { return State.Status; } }
         public event Action<AsyncOperationHandle<T>> Completed { add { State.Callbacks+=value; } remove { State.Callbacks-=value; } }
     }
 }
@@ -75,7 +75,7 @@ namespace UnityEngine.AddressableAssets
     {
         public static readonly Dictionary<string,State<GameObject>> Loads=new Dictionary<string,State<GameObject>>(); public static readonly Dictionary<string,int> LoadCount=new Dictionary<string,int>(); public static int ReleaseCount;
         public static AsyncOperationHandle<T> LoadAssetAsync<T>(string address) { var state=new State<T>(); Loads[address]=(State<GameObject>)(object)state; LoadCount[address]=LoadCount.ContainsKey(address)?LoadCount[address]+1:1; return new AsyncOperationHandle<T> { State=state }; }
-        public static void Release<T>(AsyncOperationHandle<T> operation) { ReleaseCount++; }
+        public static void Release<T>(AsyncOperationHandle<T> operation) { ReleaseCount++; operation.State.Valid=false; }
         public static void Complete(string address,GameObject result,bool success=true) { var state=Loads[address]; state.Result=result; state.Status=success?AsyncOperationStatus.Succeeded:AsyncOperationStatus.Failed; state.Done=true; var callback=state.Callbacks; state.Callbacks=null; callback?.Invoke(new AsyncOperationHandle<GameObject> { State=state }); }
     }
 }

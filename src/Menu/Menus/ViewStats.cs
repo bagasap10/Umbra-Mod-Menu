@@ -9,6 +9,7 @@ namespace UmbraMenu.Menus
 
         private static float playerDamage, playerCrit, playerAttackSpeed, playerArmor, playerRegen, playerMoveSpeed, playerExperience;
         private static int playerMaxJumpCount, playerKillCount;
+        private float nextRefresh;
 
         public static Button damageStat;
         public static Button critStat;
@@ -51,42 +52,41 @@ namespace UmbraMenu.Menus
             }
         }
 
+        internal override void OnShown() => nextRefresh = 0;
+
         public override void Draw()
         {
-            if (IsEnabled())
+            if (!IsEnabled()) return;
+            if (Time.unscaledTime >= nextRefresh)
             {
-                SetWindow();
-                base.Draw();
+                nextRefresh = Time.unscaledTime + .1f;
+                UpdateViewStats();
             }
+            SetWindow();
+            base.Draw();
         }
 
         public static void UpdateViewStats()
         {
-            if (UmbraMenu.viewStatsMenu.IsEnabled())
-            {
-                if (UmbraMenu.characterCollected)
-                {
-                    playerDamage = UmbraMenu.LocalPlayerBody.damage;
-                    playerCrit = UmbraMenu.LocalPlayerBody.crit;
-                    playerAttackSpeed = UmbraMenu.LocalPlayerBody.attackSpeed;
-                    playerArmor = UmbraMenu.LocalPlayerBody.armor;
-                    playerRegen = UmbraMenu.LocalPlayerBody.regen;
-                    playerMoveSpeed = UmbraMenu.LocalPlayerBody.moveSpeed;
-                    playerExperience = UmbraMenu.LocalPlayerBody.experience;
-                    playerMaxJumpCount = UmbraMenu.LocalPlayerBody.maxJumpCount;
-                    playerKillCount = UmbraMenu.LocalPlayerBody.killCountServer;
-                }
+            var body = UmbraMenu.LocalPlayerBody;
+            if (!UmbraMenu.viewStatsMenu.IsEnabled() || !UmbraMenu.characterCollected || !body) return;
 
-                damageStat.SetText($"DAMAGE : {playerDamage}");
-                critStat.SetText($"CRIT : {playerCrit}");
-                attackSpeedStat.SetText($"ATTACK SPEED : {playerAttackSpeed}");
-                armorStat.SetText($"ARMOR : {playerArmor}");
-                regenStat.SetText($"REGEN : {playerRegen}");
-                moveSpeedStat.SetText($"MOVE SPEED : {playerMoveSpeed}");
-                jumpCountStat.SetText($"JUMP COUNT : {playerMaxJumpCount}");
-                experienceStat.SetText($"EXPERIENCE : {playerExperience}");
-                killsStat.SetText($"KILLS: {playerKillCount}");
-            }
+            UpdateStat(damageStat, "DAMAGE : ", ref playerDamage, body.damage);
+            UpdateStat(critStat, "CRIT : ", ref playerCrit, body.crit);
+            UpdateStat(attackSpeedStat, "ATTACK SPEED : ", ref playerAttackSpeed, body.attackSpeed);
+            UpdateStat(armorStat, "ARMOR : ", ref playerArmor, body.armor);
+            UpdateStat(regenStat, "REGEN : ", ref playerRegen, body.regen);
+            UpdateStat(moveSpeedStat, "MOVE SPEED : ", ref playerMoveSpeed, body.moveSpeed);
+            UpdateStat(jumpCountStat, "JUMP COUNT : ", ref playerMaxJumpCount, body.maxJumpCount);
+            UpdateStat(experienceStat, "EXPERIENCE : ", ref playerExperience, body.experience);
+            UpdateStat(killsStat, "KILLS: ", ref playerKillCount, body.killCountServer);
+        }
+
+        private static void UpdateStat<T>(Button row, string label, ref T previous, T value)
+        {
+            if (row == null || EqualityComparer<T>.Default.Equals(previous, value)) return;
+            previous = value;
+            row.SetText(label + value);
         }
     }
 }

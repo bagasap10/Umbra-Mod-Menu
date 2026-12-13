@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace UmbraMenu
@@ -8,6 +9,29 @@ namespace UmbraMenu
         private string searchText = "";
         private bool searchFocused;
         private readonly string searchPlaceholder;
+        private readonly string controlName;
+        private int orderedRowCount = -1;
+
+        internal bool HasOrderedRows => Buttons != null && Buttons.Count == orderedRowCount;
+
+        public override List<Button> Buttons
+        {
+            get => base.Buttons;
+            set
+            {
+                base.Buttons = value;
+                orderedRowCount = -1;
+                if (value == null) return;
+                int previous = 0;
+                foreach (Button row in value)
+                {
+                    int id = row.GetId();
+                    if (id <= previous) return;
+                    previous = id;
+                }
+                orderedRowCount = value.Count;
+            }
+        }
 
         public Action<string> SearchChanged { get; set; }
         public string SearchText => searchText;
@@ -26,7 +50,12 @@ namespace UmbraMenu
         }
 
         public SearchableListMenu(int id, Rect rect, string title, string placeholder = "Search item name...") : base(id, rect, title)
-        { searchPlaceholder = placeholder; }
+        {
+            searchPlaceholder = placeholder;
+            controlName = "UmbraItemSearch_" + id;
+        }
+
+        internal void ClearSearchFocus() => searchFocused = false;
 
         public void SetSearchText(string value)
         {
@@ -46,7 +75,6 @@ namespace UmbraMenu
 
         internal void DrawSearch(Rect row)
         {
-            string controlName = "UmbraItemSearch_" + Id;
             Rect searchRect = new Rect(row.x, row.y, row.width - 76, row.height);
             Rect clearRect = new Rect(row.xMax - 66, row.y, 66, row.height);
             Event currentEvent = Event.current;

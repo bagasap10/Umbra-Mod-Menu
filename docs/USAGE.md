@@ -1,6 +1,6 @@
 # Run Umbra Suite
 
-**Version 4.1.4 / Hallowed Concepts (DLC#4).** Suite versions use DLC count.feature update.fix numbering. This release was built against Risk of Rain 2 Steam build **27247517**.
+**Version 4.2.0 / Hallowed Concepts (DLC#4).** Suite versions use DLC count.feature update.fix numbering. This release was built against Risk of Rain 2 Steam build **27247517**.
 
 Extract the full release ZIP and double-click **UmbraInjector.exe**. The launcher does not need a separate injector installation, an arbitrary DLL picker, a manual PID, or a working directory set by a shortcut.
 
@@ -21,6 +21,20 @@ Change Chest Item locks the nearest unopened chest when the page opens. Its list
 The Teleporter / Portals page includes embedded wiki thumbnails. A neutral ? icon marks a portal whose photograph is unavailable; its spawn action still works. Images work offline and need no additional image files. Image sources are listed in THIRD_PARTY_NOTICES.md.
 
 Open **Cheats**, directly below Overview, for resource, survival, movement, combat and world controls. The eight new cheats and world controls require single-player or host authority. Stage Abundance and Chest Paradise affect future stages. Closing the page keeps enabled controls active. **Turn Off All Cheats** disables its switches and restores reversible changes; earned resources, extra chests and collected loot remain. See [Cheats controls and limits](cheats.md).
+
+## Performance diagnostics
+
+Diagnostics are off by default. Set the following environment variable in the shell that starts the game process.
+
+~~~powershell
+$env:UMBRA_PERF_DIAGNOSTICS = '1'
+~~~
+
+The game must inherit the variable when it starts. If Steam starts the game, start a fresh Steam process from that shell. Read entries beginning with **Umbra performance** in **Player.log** under **%USERPROFILE%\AppData\LocalLow\Hopoo Games, LLC\Risk of Rain 2** after the menu is active.
+
+Each report covers approximately one second. Frame average and maximum use one unscaled frame duration per Update. Menu average and maximum sum watermark and menu-window IMGUI work per frame, including input, layout and repaint passes that run. The entry includes the managed heap size, garbage collection counts per generation, and the main-thread allocation delta when the runtime exposes it. Unsupported counters report **unavailable**. The heap and allocation counters include the game and other managed code.
+
+Clear the variable from the launch environment for the next session to turn diagnostics off.
 
 ## Troubleshooting
 

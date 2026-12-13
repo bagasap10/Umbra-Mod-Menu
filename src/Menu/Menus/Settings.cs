@@ -25,19 +25,23 @@ namespace UmbraMenu.Menus
         public Button resetSettings;
         public Button changeHeight;
         public Button changeOpacity;
+        private float displayedWidth, displayedHeight, displayedOpacity;
 
         public Settings() : base(settings)
         {
             void DoNothing() => Utility.StubbedFunction();
             void ToggleKeybindMenu() => UmbraMenu.menus[16].ToggleMenu();
-            changeWidth = new Button(new MulButton(this, 1, $"WINDOW WIDTH : {MenuUI.ConfiguredWidth:0}", DoNothing, IncreaseWidth, DecreaseWidth));
+            displayedWidth = MenuUI.ConfiguredWidth;
+            displayedHeight = MenuUI.ConfiguredHeight;
+            displayedOpacity = UmbraMenu.GlassOpacity;
+            changeWidth = new Button(new MulButton(this, 1, $"WINDOW WIDTH : {displayedWidth:0}", DoNothing, IncreaseWidth, DecreaseWidth));
             allowNavigation = new Button(new TogglableButton(this, 2, "KEYBOARD NAVIGATION : OFF", "KEYBOARD NAVIGATION : ON", ToggleAllowNavigation, ToggleAllowNavigation, UmbraMenu.AllowNavigation));
             changeGodModeVersion = new Button(new NormalButton(this, 3, $"GOD TYPE : {GodVerion[UmbraMenu.GodVersion]}", ChangeGodVersion));
             toggleKeybindMenu = new Button(new TogglableButton(this, 4, "KEYBIND MENU : OFF", "KEYBIND MENU : ON", ToggleKeybindMenu, ToggleKeybindMenu));
             reloadMenu = new Button(new NormalButton(this, 5, $"RELOAD MENU", ReloadMenus));
             resetSettings = new Button(new NormalButton(this, 6, $"RESET SETTINGS", SetSettingsToDefaults));
-            changeHeight = new Button(new MulButton(this, 7, $"WINDOW HEIGHT : {MenuUI.ConfiguredHeight:0}", DoNothing, () => MenuUI.ChangeSize(0, 20), () => MenuUI.ChangeSize(0, -20)));
-            changeOpacity = new Button(new MulButton(this, 8, $"GLASS OPACITY : {UmbraMenu.GlassOpacity:P0}", DoNothing, () => ChangeOpacity(.05f), () => ChangeOpacity(-.05f)));
+            changeHeight = new Button(new MulButton(this, 7, $"WINDOW HEIGHT : {displayedHeight:0}", DoNothing, () => MenuUI.ChangeSize(0, 20), () => MenuUI.ChangeSize(0, -20)));
+            changeOpacity = new Button(new MulButton(this, 8, $"GLASS OPACITY : {displayedOpacity:P0}", DoNothing, () => ChangeOpacity(.05f), () => ChangeOpacity(-.05f)));
 
             AddButtons(new List<Button>()
             {
@@ -56,14 +60,25 @@ namespace UmbraMenu.Menus
 
         public override void Draw()
         {
-            if (IsEnabled())
+            if (!IsEnabled()) return;
+            float width = MenuUI.ConfiguredWidth, height = MenuUI.ConfiguredHeight, opacity = UmbraMenu.GlassOpacity;
+            if (!displayedWidth.Equals(width))
             {
-                changeWidth?.SetText($"WINDOW WIDTH : {MenuUI.ConfiguredWidth:0}");
-                changeHeight?.SetText($"WINDOW HEIGHT : {MenuUI.ConfiguredHeight:0}");
-                changeOpacity?.SetText($"GLASS OPACITY : {UmbraMenu.GlassOpacity:P0}");
-                SetWindow();
-                base.Draw();
+                displayedWidth = width;
+                changeWidth.SetText($"WINDOW WIDTH : {width:0}");
             }
+            if (!displayedHeight.Equals(height))
+            {
+                displayedHeight = height;
+                changeHeight.SetText($"WINDOW HEIGHT : {height:0}");
+            }
+            if (!displayedOpacity.Equals(opacity))
+            {
+                displayedOpacity = opacity;
+                changeOpacity.SetText($"GLASS OPACITY : {opacity:P0}");
+            }
+            SetWindow();
+            base.Draw();
         }
 
         public override void Reset()

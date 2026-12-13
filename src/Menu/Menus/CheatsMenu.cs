@@ -10,6 +10,8 @@ namespace UmbraMenu.Menus
         private static readonly IMenu page = new ListMenu(MenuId, new Rect(1503, 10, 20, 20), "CHEATS");
         private Button abundance, paradise, shopping, loot, rarity, chaos, freeze, status;
         private float nextLabelRefresh;
+        private string lastWorldStatus, lastPlayerStatus;
+        private bool? lastHost;
         private readonly List<Button> rows = new List<Button>();
         public CheatsMenu() : base(page)
         {
@@ -66,27 +68,58 @@ namespace UmbraMenu.Menus
             Heading("Session");
             rows.Add(new Button(new NormalButton(this, rows.Count + 1, "TURN OFF ALL CHEATS", () => { StopAll(); RefreshLabels(); })));
             status = new Button(new TextButton(this, rows.Count + 1, WorldCheats.Status)); rows.Add(status);
-            AddButtons(rows); RefreshLabels();
+            TrackValue(() => WorldCheats.StageMultiplier, value => SetToggleLabel(abundance, "Stage Abundance", " : x" + value));
+            TrackValue(() => WorldCheats.ChestMultiplier, value => SetToggleLabel(paradise, "Chest Paradise", " : x" + value));
+            TrackValue(() => WorldCheats.DropMultiplier, value => SetToggleLabel(loot, "Loot Multiplier", " : x" + value));
+            TrackValue(() => WorldCheats.Rarity, value => rarity.SetText("Rarity Control : " + value));
+            TrackValue(() => WorldCheats.LuckBonus, value => SetToggleLabel(chaos, "Proc Chaos", " : +" + value + " luck"));
+            TrackToggle(chaos, () => WorldCheats.ProcChaos);
+            AddButtons(rows);
+            RefreshLabels();
         }
-        private readonly System.Collections.Generic.List<Action> updateLabels = new System.Collections.Generic.List<Action>();
+        private readonly List<Action> updateLabels = new List<Action>();
+
+        private void TrackValue<T>(Func<T> read, Action<T> update)
+        {
+            bool initialized = false;
+            T lastValue = default(T);
+            updateLabels.Add(() =>
+            {
+                T value = read();
+                if (initialized && EqualityComparer<T>.Default.Equals(lastValue, value)) return;
+                update(value);
+                lastValue = value;
+                initialized = true;
+            });
+        }
+
+        private void TrackToggle(Button row, Func<bool> read) => updateLabels.Add(() =>
+        {
+            bool enabled = read();
+            if (row.IsEnabled() != enabled) row.SetEnabled(enabled);
+        });
+
         private void Legacy(string name, Func<Button> source, Func<ulong> value)
         {
             var row = new Button(new MulButton(this, rows.Count + 1, name, () => source()?.Activate(),
                 () => { source()?.GetIncreaseAction()?.Invoke(); RefreshLabels(); },
                 () => { source()?.GetDecreaseAction()?.Invoke(); RefreshLabels(); }));
-            rows.Add(row); updateLabels.Add(() => row.SetText(name + " : " + value()));
+            rows.Add(row);
+            TrackValue(value, amount => row.SetText(name + " : " + amount));
         }
         private void LegacyToggle(string name, Func<Button> source, Func<bool> enabled)
         {
             void Change() { source()?.Activate(); RefreshLabels(); }
             var row = new Button(new TogglableButton(this, rows.Count + 1, name + " (OFF)", name + " (ON)", Change, Change));
-            rows.Add(row); updateLabels.Add(() => Label(row, name, enabled()));
+            rows.Add(row);
+            TrackToggle(row, enabled);
         }
         private void NewToggle(string name, Func<bool> get, Action<bool> set)
         {
             void Change() { if (!WorldCheats.RequireHost()) { RefreshLabels(); return; } set(!get()); PlayerCheats.SettingsChanged(); RefreshLabels(); }
             var row = new Button(new TogglableButton(this, rows.Count + 1, name + " (OFF)", name + " (ON)", Change, Change));
-            rows.Add(row); updateLabels.Add(() => Label(row, name, get()));
+            rows.Add(row);
+            TrackToggle(row, get);
         }
         private void NewMultiplier(string name, Func<bool> enabled, Action<bool> setEnabled, Func<float> value, Action<float> setValue,
             float minimum, float maximum, float step)
@@ -94,7 +127,9 @@ namespace UmbraMenu.Menus
             void Change() { if (!WorldCheats.RequireHost()) { RefreshLabels(); return; } setEnabled(!enabled()); PlayerCheats.SettingsChanged(); RefreshLabels(); }
             void Adjust(float direction) { if (!WorldCheats.RequireHost()) return; setValue(Mathf.Clamp(value() + step * direction, minimum, maximum)); PlayerCheats.SettingsChanged(); RefreshLabels(); }
             var row = new Button(new TogglableMulButton(this, rows.Count + 1, name + " (OFF)", name + " (ON)", Change, Change, () => Adjust(1), () => Adjust(-1)));
-            rows.Add(row); updateLabels.Add(() => Label(row, name, enabled(), " : x" + value().ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)));
+            rows.Add(row);
+            TrackToggle(row, enabled);
+            TrackValue(value, amount => SetToggleLabel(row, name, " : x" + amount.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)));
         }
         public static void StopAll()
         {
@@ -111,15 +146,19 @@ namespace UmbraMenu.Menus
         private Button Toggle(string name, Func<bool> get, Action<bool> set)
         {
             void Change() { if (!WorldCheats.RequireHost()) { RefreshLabels(); return; } set(!get()); WorldCheats.SettingsChanged(); RefreshLabels(); }
-            var row = new Button(new TogglableButton(this, rows.Count + 1, name + " : OFF", name + " : ON", Change, Change, get()));
-            rows.Add(row); return row;
+            var row = new Button(new TogglableButton(this, rows.Count + 1, name + " (OFF)", name + " (ON)", Change, Change, get()));
+            rows.Add(row);
+            TrackToggle(row, get);
+            return row;
         }
         private Button Multiplier(string name, Func<bool> enabled, Action<bool> setEnabled, Func<int> value, Action<int> setValue)
         {
             void Toggle() { if (!WorldCheats.RequireHost()) { RefreshLabels(); return; } setEnabled(!enabled()); WorldCheats.SettingsChanged(); RefreshLabels(); }
             void Adjust(int step) { if (!WorldCheats.RequireHost()) return; setValue(Mathf.Clamp(value() + step, 2, 5)); WorldCheats.SettingsChanged(); RefreshLabels(); }
             var row = new Button(new TogglableMulButton(this, rows.Count + 1, name + " : OFF", name + " : ON", Toggle, Toggle, () => Adjust(1), () => Adjust(-1)));
-            rows.Add(row); return row;
+            rows.Add(row);
+            TrackToggle(row, enabled);
+            return row;
         }
         private void CycleRarity() => ChangeRarity(1);
         private void PreviousRarity() => ChangeRarity(-1);
@@ -141,30 +180,41 @@ namespace UmbraMenu.Menus
             WorldCheats.LuckBonus = Mathf.Clamp(WorldCheats.LuckBonus + step * 5, 5, 20);
             WorldCheats.SettingsChanged(); RefreshLabels();
         }
-        private static void Label(Button row, string name, bool enabled, string suffix = "")
+        private static void SetToggleLabel(Button row, string name, string suffix)
         {
-            row.SetOffText(name + " (OFF)" + suffix); row.SetOnText(name + " (ON)" + suffix); row.SetEnabled(enabled);
+            row.SetOffText(name + " (OFF)" + suffix);
+            row.SetOnText(name + " (ON)" + suffix);
+            row.SetEnabled(row.IsEnabled());
         }
+
         private void RefreshLabels()
         {
             if (abundance == null) return;
             foreach (Action update in updateLabels) update();
-            Label(abundance, "Stage Abundance", WorldCheats.StageAbundance, " : x" + WorldCheats.StageMultiplier);
-            Label(paradise, "Chest Paradise", WorldCheats.ChestParadise, " : x" + WorldCheats.ChestMultiplier);
-            Label(shopping, "Free Shopping", WorldCheats.FreeShopping);
-            Label(loot, "Loot Multiplier", WorldCheats.LootMultiplier, " : x" + WorldCheats.DropMultiplier);
-            rarity.SetText("Rarity Control : " + WorldCheats.Rarity);
-            Label(chaos, "Proc Chaos", WorldCheats.ProcChaos, " : +" + WorldCheats.LuckBonus + " luck");
-            Label(freeze, "Freeze Enemies", WorldCheats.FreezeEnemies);
-            status.SetText(WorldCheats.IsHost ? WorldCheats.Status + " " + PlayerCheats.Status : "New cheats and world controls require the host.");
+
+            bool host = WorldCheats.IsHost;
+            string worldStatus = host ? WorldCheats.Status : null;
+            string playerStatus = host ? PlayerCheats.Status : null;
+            if (host == lastHost && worldStatus == lastWorldStatus && playerStatus == lastPlayerStatus) return;
+            status.SetText(host ? worldStatus + " " + playerStatus : "New cheats and world controls require the host.");
+            lastHost = host;
+            lastWorldStatus = worldStatus;
+            lastPlayerStatus = playerStatus;
         }
-        public void RefreshControls() { if (Time.unscaledTime < nextLabelRefresh) return; nextLabelRefresh = Time.unscaledTime + .1f; RefreshLabels(); }
+
+        internal override void OnShown() => nextLabelRefresh = 0;
+
         public override void Draw()
         {
             if (!IsEnabled()) return;
-            if (Time.unscaledTime >= nextLabelRefresh) { nextLabelRefresh = Time.unscaledTime + .1f; RefreshLabels(); }
+            if (Time.unscaledTime >= nextLabelRefresh)
+            {
+                nextLabelRefresh = Time.unscaledTime + .1f;
+                RefreshLabels();
+            }
             base.Draw();
         }
+
         public override void Reset() { StopAll(); RefreshLabels(); base.Reset(); }
     }
 }

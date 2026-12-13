@@ -17,6 +17,8 @@ namespace RoR2
         [Flags] public enum BodyFlags { None=0, IgnoreFallDamage=1, Other=2 }
         public BodyFlags bodyFlags;
         public CharacterMotor characterMotor = new CharacterMotor();
+        public float damage, armor, regen, experience;
+        public int killCountServer;
         public float maxHealth=100, NativeSpeed=7, NativeAttack=1, NativeCrit=5, NativeShield;
         public int NativeJumps=1, Recalculations;
         public bool ThrowRecalculation;

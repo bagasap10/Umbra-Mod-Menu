@@ -59,9 +59,22 @@ internal static class LobbyChecks
         ((Settings)Root.settingsMenu).ToggleAllowNavigation(); Check(!Root.AllowNavigation, "Keyboard navigation settings must be editable in the lobby.");
         ((Settings)Root.settingsMenu).ToggleAllowNavigation();
         Navigation.PressBtn(7, 4); Check(MenuUI.ActiveMenuId == 16 && Root.keybindListMenu.GetButtons().Count == 4, "Keybinds must open from lobby Settings.");
-        runtime.TickKeybindButtons(); Check(Utility.GetEnabledKeybindButton() == null, "An idle keybind page must not require an active capture row.");
+        Check(Utility.GetEnabledKeybindButton() == null, "An idle keybind page must not require an active capture row.");
         Navigation.PressBtn(16, 1); Input.inputString = "B"; runtime.TickCapture(); Input.inputString = "";
         Check(Root.keybindDict["RENDER MENU"].KeyCode == KeyCode.B && !Root.listenForKeybind, "Production key capture must save a binding without a player.");
+        Navigation.PressBtn(16, 2);
+        Input.inputString = "w"; runtime.TickCapture();
+        Input.inputString = "bc"; runtime.TickCapture();
+        Check(Root.listenForKeybind && Root.keybindDict["RENDER ACTIVE MODS"].KeyCode == KeyCode.C,
+            "Movement keys and multi-character input must leave capture active.");
+        Input.inputString = "9"; runtime.TickCapture();
+        Check(Root.keybindDict["RENDER ACTIVE MODS"].KeyCode == KeyCode.Alpha9 && !Root.listenForKeybind,
+            "Numeric key capture must preserve the alpha-row key code.");
+        Navigation.PressBtn(16, 2);
+        Input.inputString = "0"; runtime.TickCapture(); Input.inputString = "";
+        Check(Root.keybindDict["RENDER ACTIVE MODS"].KeyCode == KeyCode.None && !Root.listenForKeybind,
+            "Zero must remove the selected binding.");
+        Root.keybindDict["RENDER ACTIVE MODS"].KeyCode = KeyCode.C;
         Navigation.PressBtn(16, 1); Input.Pressed = KeyCode.Escape; runtime.TickInputs(); Input.Pressed = KeyCode.None;
         Check(!Root.listenForKeybind, "Escape must cancel key capture before a run.");
         MenuUI.NavigateTo(6); var visuals = (Render)Root.renderMenu;

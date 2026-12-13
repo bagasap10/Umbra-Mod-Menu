@@ -23,6 +23,10 @@ namespace UmbraMenu
             _menu.Draw();
         }
 
+        internal virtual void OnShown() { }
+
+        internal void ClearSearchFocus() => (_menu as SearchableListMenu)?.ClearSearchFocus();
+
         public void AddButtons(List<Button> buttonList)
         {
             _menu.Buttons = buttonList;
@@ -115,6 +119,8 @@ namespace UmbraMenu
         public void SetActivatingButton(Button button)
         {
             _menu.ActivatingButton = button;
+            if (button != null && button.IsEnabled() != _menu.Enabled)
+                button.SetEnabled(_menu.Enabled);
         }
 
         public Button GetActivatingButton()
@@ -134,7 +140,9 @@ namespace UmbraMenu
 
         public void SetPrevMenuId(int value)
         {
+            if (_menu.PrevMenuId == value) return;
             _menu.PrevMenuId = value;
+            MenuUI.InvalidateBreadcrumbs();
         }
 
         public void SetScrollPosition(Vector2 value) 

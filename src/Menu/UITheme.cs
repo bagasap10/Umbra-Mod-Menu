@@ -19,21 +19,24 @@ namespace UmbraMenu
         public static readonly Color32 GlassRim = new Color32(211, 241, 255, 75);
         public static readonly Color32 Warning = new Color32(241, 179, 113, 255);
 
+        private const int RoundedSize = 32;
         private static readonly Dictionary<string, GUIStyle> styles = new Dictionary<string, GUIStyle>();
-        private static readonly List<Texture2D> textures = new List<Texture2D>();
-        private static Texture2D pixel;
-        private static GUISkin menuSkin;
-        private static float opacity = -1;
+        private static readonly Dictionary<uint, Texture2D> roundedTextures = new Dictionary<uint, Texture2D>();
         private static readonly Dictionary<int, Texture2D> cursors = new Dictionary<int, Texture2D>();
+        private static Color32[] roundedPixels;
+        private static Texture2D pixel, opacityTexture;
+        private static GUISkin menuSkin;
+        private static int opacity = -1, appliedOpacity = -1;
 
-        // Refresh background textures only when the opacity setting changes.
         public static void Prepare()
         {
-            float next = Mathf.Clamp(UmbraMenu.GlassOpacity, .35f, .9f);
+            int next = (byte)(Mathf.Clamp(UmbraMenu.GlassOpacity, .35f, .9f) * 255);
             if (next == opacity) return;
-            ReleaseStyles();
             opacity = next;
+            if (styles.TryGetValue("background", out GUIStyle background))
+                SetBackgroundOpacity(background);
         }
+
         public static GUISkin MenuSkin
         {
             get
@@ -70,7 +73,16 @@ namespace UmbraMenu
         public static GUIStyle SelectedCard => Style("selectedCard", Text, 15, true, Selected, Hover);
         public static GUIStyle SwitchOff => Style("switchOff", Muted, 10, true, Line, Line, true);
         public static GUIStyle SwitchOn => Style("switchOn", Background, 10, true, Accent, Accent, true);
-        public static GUIStyle BackgroundStyle => Style("background", Text, 14, false, new Color32(Background.r, Background.g, Background.b, (byte)(Mathf.Clamp(UmbraMenu.GlassOpacity, .35f, .9f) * 255)), Background);
+        public static GUIStyle BackgroundStyle
+        {
+            get
+            {
+                Prepare();
+                GUIStyle background = Style("background", Text, 14, false, Background, Background);
+                if (appliedOpacity != opacity) SetBackgroundOpacity(background);
+                return background;
+            }
+        }
         public static GUIStyle PanelStyle => Style("panel", Text, 14, false, Panel, Panel);
         public static GUIStyle GroupStyle => Style("group", Text, 14, true, Panel, Panel);
         public static GUIStyle Search => Style("search", Text, 14, false, Surface, Selected);
@@ -113,26 +125,53 @@ namespace UmbraMenu
             return style;
         }
 
+        private static void SetBackgroundOpacity(GUIStyle background)
+        {
+            if (opacity == Background.a)
+                background.normal.background = Rounded(Background);
+            else
+            {
+                if (!opacityTexture) opacityTexture = NewRoundedTexture();
+                WriteRounded(opacityTexture, new Color32(Background.r, Background.g, Background.b, (byte)opacity), false);
+                background.normal.background = opacityTexture;
+            }
+            appliedOpacity = opacity;
+        }
+
         private static Texture2D Rounded(Color32 color)
         {
-            const int size = 32;
-            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
-            { hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
-            var pixels = new Color32[size * size];
-            for (int y = 0; y < size; y++)
-            for (int x = 0; x < size; x++)
-            {
-                float dx = Mathf.Max(8 - (x + .5f), x + .5f - (size - 8));
-                float dy = Mathf.Max(8 - (y + .5f), y + .5f - (size - 8));
-                float coverage = Mathf.Clamp01(8.5f - Mathf.Sqrt(Mathf.Max(0, dx) * Mathf.Max(0, dx) + Mathf.Max(0, dy) * Mathf.Max(0, dy)));
-                    // A soft upper reflection keeps the translucent layers from looking flat.
-                    float reflection = Mathf.Max(0, 1 - y / 16f) * 9;
-                    pixels[y * size + x] = new Color32((byte)Mathf.Min(255, color.r + reflection), (byte)Mathf.Min(255, color.g + reflection), (byte)Mathf.Min(255, color.b + reflection), (byte)(color.a * coverage));
-            }
-            texture.SetPixels32(pixels);
-            texture.Apply(false, true);
-            textures.Add(texture);
+            uint key = (uint)color.r | (uint)color.g << 8 | (uint)color.b << 16 | (uint)color.a << 24;
+            if (roundedTextures.TryGetValue(key, out Texture2D cached)) return cached;
+
+            Texture2D texture = NewRoundedTexture();
+            WriteRounded(texture, color, true);
+            roundedTextures.Add(key, texture);
             return texture;
+        }
+
+        private static Texture2D NewRoundedTexture() => new Texture2D(RoundedSize, RoundedSize, TextureFormat.RGBA32, false)
+        {
+            hideFlags = HideFlags.HideAndDontSave,
+            filterMode = FilterMode.Bilinear,
+            wrapMode = TextureWrapMode.Clamp
+        };
+
+        private static void WriteRounded(Texture2D texture, Color32 color, bool discardPixels)
+        {
+            if (roundedPixels == null) roundedPixels = new Color32[RoundedSize * RoundedSize];
+            for (int y = 0; y < RoundedSize; y++)
+            for (int x = 0; x < RoundedSize; x++)
+            {
+                float dx = Mathf.Max(8 - (x + .5f), x + .5f - (RoundedSize - 8));
+                float dy = Mathf.Max(8 - (y + .5f), y + .5f - (RoundedSize - 8));
+                float coverage = Mathf.Clamp01(8.5f - Mathf.Sqrt(Mathf.Max(0, dx) * Mathf.Max(0, dx) + Mathf.Max(0, dy) * Mathf.Max(0, dy)));
+                // A soft upper reflection keeps the translucent layers from looking flat.
+                float reflection = Mathf.Max(0, 1 - y / 16f) * 9;
+                roundedPixels[y * RoundedSize + x] = new Color32((byte)Mathf.Min(255, color.r + reflection),
+                    (byte)Mathf.Min(255, color.g + reflection), (byte)Mathf.Min(255, color.b + reflection), (byte)(color.a * coverage));
+            }
+            texture.SetPixels32(roundedPixels);
+            texture.Apply(false, discardPixels);
         }
 
         public static void Fill(Rect rect, Color color)
@@ -142,7 +181,6 @@ namespace UmbraMenu
                 pixel = new Texture2D(1, 1) { hideFlags = HideFlags.HideAndDontSave };
                 pixel.SetPixel(0, 0, Color.white);
                 pixel.Apply();
-                textures.Add(pixel);
             }
             Color previous = GUI.color;
             GUI.color = color;
@@ -183,23 +221,22 @@ namespace UmbraMenu
             return texture;
         }
 
-        private static void ReleaseStyles()
-        {
-            foreach (Texture2D texture in textures)
-                if (texture) Object.Destroy(texture);
-            textures.Clear();
-            styles.Clear();
-            pixel = null;
-            if (menuSkin) Object.Destroy(menuSkin);
-            menuSkin = null;
-        }
-
         public static void Release()
         {
-            ReleaseStyles();
-            foreach (Texture2D cursor in cursors.Values) if (cursor) Object.Destroy(cursor);
+            if (menuSkin) Object.Destroy(menuSkin);
+            menuSkin = null;
+            styles.Clear();
+            foreach (Texture2D texture in roundedTextures.Values)
+                if (texture) Object.Destroy(texture);
+            roundedTextures.Clear();
+            foreach (Texture2D cursor in cursors.Values)
+                if (cursor) Object.Destroy(cursor);
             cursors.Clear();
-            opacity = -1;
+            if (pixel) Object.Destroy(pixel);
+            if (opacityTexture) Object.Destroy(opacityTexture);
+            pixel = opacityTexture = null;
+            roundedPixels = null;
+            opacity = appliedOpacity = -1;
         }
     }
 }

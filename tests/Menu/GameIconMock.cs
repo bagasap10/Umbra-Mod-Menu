@@ -21,6 +21,7 @@ using UnityEngine.ResourceManagement.AsyncOperations;
 public class AssetReferenceT<T>{public object RuntimeKey;public bool RuntimeKeyIsValid()=>RuntimeKey!=null;}
 public static partial class Addressables {
 public static int IconLoadCalls;
+public static bool ThrowNextIconLoad;
 public static readonly System.Collections.Generic.Dictionary<object,State<UnityEngine.Sprite>> IconOperations=new System.Collections.Generic.Dictionary<object,State<UnityEngine.Sprite>>();
-public static AsyncOperationHandle<T> LoadAssetAsync<T>(object key){IconLoadCalls++;var state=new State<UnityEngine.Sprite>();IconOperations[key]=state;return new AsyncOperationHandle<T>{State=(State<T>)(object)state};}
+public static AsyncOperationHandle<T> LoadAssetAsync<T>(object key){IconLoadCalls++;if(ThrowNextIconLoad){ThrowNextIconLoad=false;throw new System.InvalidOperationException("Test icon load could not start");}var state=new State<UnityEngine.Sprite>();IconOperations[key]=state;return new AsyncOperationHandle<T>{State=(State<T>)(object)state};}
 }}
